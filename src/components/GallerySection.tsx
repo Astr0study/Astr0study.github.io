@@ -7,16 +7,16 @@ const GALLERY_FALLBACK_SRC = "/placeholder.svg";
 type GalleryItem = { src: string; alt: string };
 
 const DEFAULT_GALLERY_IMAGES: GalleryItem[] = [
-  { src: "/gallery/01.JPEG", alt: "Gallery photo 1" },
-  { src: "/gallery/02.JPEG", alt: "Gallery photo 2" },
-  { src: "/gallery/03.JPEG", alt: "Gallery photo 3" },
-  { src: "/gallery/04.JPEG", alt: "Gallery photo 4" },
-  { src: "/gallery/05.JPEG", alt: "Gallery photo 5" },
+  { src: "/gallery/01.webp", alt: "Gallery photo 1" },
+  { src: "/gallery/02.webp", alt: "Gallery photo 2" },
+  { src: "/gallery/03.webp", alt: "Gallery photo 3" },
+  { src: "/gallery/04.webp", alt: "Gallery photo 4" },
+  { src: "/gallery/05.webp", alt: "Gallery photo 5" },
 ];
 
 const VISIBLE_GALLERY_COUNT = 5;
 /** Fotky, které se ukážou po načtení stránky (než někdo klikne na shuffle). */
-const PINNED_GALLERY_FILES = ["foto (1).JPEG", "foto (7).jpg", "foto (9).jpg", "foto (1).PNG", "foto (24).JPEG"] as const;
+const PINNED_GALLERY_FILES = ["01.webp", "42.webp", "43.webp", "03.webp", "23.webp"] as const;
 
 type CodeParticle = {
   id: string;

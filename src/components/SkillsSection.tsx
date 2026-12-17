@@ -10,7 +10,7 @@ const SKILLS = [
   {
     key: "video",
     title: "Video",
-    desc: "DaVinci Ressolve, Color grading, editing, sound design ...",
+    desc: "DaVinci Resolve, Color grading, editing, sound design ...",
     label: 21,
     fill: 30,
   },
