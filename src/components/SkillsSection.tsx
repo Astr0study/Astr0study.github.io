@@ -12,21 +12,21 @@ const SKILLS = [
     title: "Video",
     desc: "DaVinci Resolve, Color grading, editing, sound design ...",
     label: 21,
-    fill: 30,
+    fill: 21,
   },
   {
     key: "modeling",
     title: "3D Modeling",
     desc: "Fusion 360, parametrické modelování, 3D tisk & prototypování, AI nástroje ...",
     label: 16,
-    fill: 20,
+    fill: 16,
   },
   {
     key: "coding",
     title: "Coding",
     desc: "Visual Studio, GitHub, Cursor, AI nástroje ...",
     label: 13,
-    fill: 15,
+    fill: 13,
   },
 ] as const;
 
