@@ -48,7 +48,8 @@ src/
   pages/Index.tsx    hlavní stránka, skládá jednotlivé sekce
   components/
     IntroSection.tsx     nadpis a psaný úvodní text
-    GallerySection.tsx   galerie s náhodným výběrem a prohlížečem
+    GallerySection.tsx   galerie s náhodným výběrem a shuffle („přetáčení kazety“)
+    GalleryViewer.tsx    prohlížeč přes celou obrazovku (swipe, zoom, náhledy, odkaz)
     SkillsSection.tsx    lišty se skills
     VideoSection.tsx     poslední YouTube video
     SystemStatusLine.tsx řádek „system status“ nad patičkou
@@ -59,6 +60,8 @@ src/
 ## Časté úpravy
 
 - **Nové fotky do galerie:** nahraj je do `public/gallery/` a dopiš jejich názvy do `public/gallery/manifest.json`.
+- **Popisek k fotce:** v `manifest.json` místo `"12.webp"` napiš `{ "file": "12.webp", "caption": "krátký popisek" }`. Popisek se ukáže v prohlížeči pod počítadlem IMG 12/43. Fotky bez popisku nech jako obyčejný text.
+- **Odkaz na konkrétní fotku:** `https://abnmarty.me/#foto-12` otevře rovnou fotku `12.webp` (v prohlížeči je na to tlačítko „odkaz“).
 - **Jiné video:** změň `YOUTUBE_VIDEO_ID` v `src/components/VideoSection.tsx`.
 - **Skills:** uprav pole `SKILLS` v `src/components/SkillsSection.tsx`.
 - **Verze v horní liště:** bere se z pole `version` v `package.json`.

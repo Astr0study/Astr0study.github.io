@@ -1,18 +1,20 @@
 import * as React from "react";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { ChevronLeft, ChevronRight, Shuffle } from "lucide-react";
+import { Shuffle } from "lucide-react";
+import { GalleryViewer, type GalleryItem } from "@/components/GalleryViewer";
 
 const GALLERY_FALLBACK_SRC = "/placeholder.svg";
 
-type GalleryItem = { src: string; alt: string };
+const DEFAULT_GALLERY_IMAGES: GalleryItem[] = buildGalleryItemsFromManifest([
+  "01.webp",
+  "02.webp",
+  "03.webp",
+  "04.webp",
+  "05.webp",
+]);
 
-const DEFAULT_GALLERY_IMAGES: GalleryItem[] = [
-  { src: "/gallery/01.webp", alt: "Gallery photo 1" },
-  { src: "/gallery/02.webp", alt: "Gallery photo 2" },
-  { src: "/gallery/03.webp", alt: "Gallery photo 3" },
-  { src: "/gallery/04.webp", alt: "Gallery photo 4" },
-  { src: "/gallery/05.webp", alt: "Gallery photo 5" },
-];
+/** Jak dlouho trvá animace „přetáčení kazety“ při shuffle (musí sedět s CSS). */
+const SHUFFLE_ANIM_MS = 560;
+const SHUFFLE_SWAP_MS = 260;
 
 const VISIBLE_GALLERY_COUNT = 5;
 /** Fotky, které se ukážou po načtení stránky (než někdo klikne na shuffle). */
@@ -26,20 +28,48 @@ type CodeParticle = {
   variant: "accent" | "muted";
 };
 
-function pickRandomUniqueIndices(total: number, count: number) {
+function pickRandomUniqueIndices(total: number, count: number, avoid: number[] = []) {
   const result = new Set<number>();
   const max = Math.min(count, total);
+  // Když je fotek dost, vyber jiné než ty, co jsou zrovna vidět.
+  const blocked = new Set(total - avoid.length >= max ? avoid : []);
   while (result.size < max) {
-    result.add(Math.floor(Math.random() * total));
+    const i = Math.floor(Math.random() * total);
+    if (!blocked.has(i)) result.add(i);
   }
   return Array.from(result);
 }
 
-function buildGalleryItemsFromManifest(files: string[]): GalleryItem[] {
-  return files.map((name, i) => ({
-    src: `/gallery/${name}`,
-    alt: `Gallery photo ${i + 1}`,
-  }));
+/** Položka manifestu: "12.webp" nebo { "file": "12.webp", "caption": "krátký popisek" }. */
+type ManifestEntry = string | { file: string; caption?: string };
+
+function isManifestEntry(x: unknown): x is ManifestEntry {
+  if (typeof x === "string") return true;
+  if (!x || typeof x !== "object") return false;
+  const o = x as Record<string, unknown>;
+  return typeof o.file === "string" && (o.caption === undefined || typeof o.caption === "string");
+}
+
+function buildGalleryItemsFromManifest(entries: ManifestEntry[]): GalleryItem[] {
+  return entries.map((entry, i) => {
+    const file = typeof entry === "string" ? entry : entry.file;
+    const caption = typeof entry === "string" ? undefined : entry.caption?.trim() || undefined;
+    return {
+      id: file.replace(/\.[^.]+$/, ""),
+      src: `/gallery/${file}`,
+      alt: caption ?? `Fotka z galerie ${i + 1}`,
+      caption,
+    };
+  });
+}
+
+function photoIdFromHash(hash: string) {
+  const m = /^#foto-(.+)$/.exec(hash);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+function prefersReducedMotion() {
+  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 function indicesForFiles(items: GalleryItem[], files: readonly string[]) {
@@ -98,6 +128,8 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
   const [isGalleryOpen, setIsGalleryOpen] = React.useState(false);
   const [activeGalleryIndex, setActiveGalleryIndex] = React.useState<number>(0);
   const [shuffleParticles, setShuffleParticles] = React.useState<CodeParticle[]>([]);
+  const [manifestReady, setManifestReady] = React.useState(false);
+  const [isRewinding, setIsRewinding] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -106,9 +138,9 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
         const res = await fetch("/gallery/manifest.json", { cache: "no-store" });
         if (!res.ok) return;
         const files = (await res.json()) as unknown;
-        if (!Array.isArray(files) || files.some((x) => typeof x !== "string")) return;
+        if (!Array.isArray(files) || !files.every(isManifestEntry)) return;
 
-        const items = buildGalleryItemsFromManifest(files as string[]);
+        const items = buildGalleryItemsFromManifest(files);
         if (!items.length) return;
         if (cancelled) return;
         setGalleryItems(items);
@@ -117,6 +149,8 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
         setActiveGalleryIndex((i) => Math.min(i, Math.max(0, items.length - 1)));
       } catch {
         // fallback to DEFAULT_GALLERY_IMAGES
+      } finally {
+        if (!cancelled) setManifestReady(true);
       }
     }
 
@@ -127,8 +161,53 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
   }, []);
 
   const shuffleVisible = React.useCallback(() => {
-    setVisibleGalleryIndices(pickRandomUniqueIndices(galleryItems.length, VISIBLE_GALLERY_COUNT));
+    setVisibleGalleryIndices((current) => pickRandomUniqueIndices(galleryItems.length, VISIBLE_GALLERY_COUNT, current));
   }, [galleryItems.length]);
+
+  // Odkaz na konkrétní fotku: abnmarty.me/#foto-12 otevře rovnou prohlížeč.
+  React.useEffect(() => {
+    if (!manifestReady) return;
+    const openFromHash = () => {
+      const id = photoIdFromHash(window.location.hash);
+      if (!id) return;
+      const idx = galleryItems.findIndex((it) => it.id === id);
+      if (idx === -1) return;
+      setActiveGalleryIndex(idx);
+      setIsGalleryOpen(true);
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, [manifestReady, galleryItems]);
+
+  // Adresa v prohlížeči ukazuje otevřenou fotku, po zavření se hash smaže.
+  const wasOpen = React.useRef(false);
+  React.useEffect(() => {
+    const id = galleryItems[activeGalleryIndex]?.id;
+    if (isGalleryOpen && id) {
+      const hash = `#foto-${id}`;
+      if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
+    } else if (wasOpen.current && photoIdFromHash(window.location.hash)) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    wasOpen.current = isGalleryOpen;
+  }, [isGalleryOpen, activeGalleryIndex, galleryItems]);
+
+  const rewindTimers = React.useRef<number[]>([]);
+  React.useEffect(() => () => rewindTimers.current.forEach((t) => window.clearTimeout(t)), []);
+
+  const shuffleWithRewind = React.useCallback(() => {
+    if (isRewinding) return;
+    if (prefersReducedMotion()) {
+      shuffleVisible();
+      return;
+    }
+    setIsRewinding(true);
+    rewindTimers.current = [
+      window.setTimeout(shuffleVisible, SHUFFLE_SWAP_MS),
+      window.setTimeout(() => setIsRewinding(false), SHUFFLE_ANIM_MS),
+    ];
+  }, [isRewinding, shuffleVisible]);
 
   const spawnShuffleParticles = React.useCallback(() => {
     const glyphs = ["{}", "[]", "<>", "</>", ";", "=>", "//", "++", "0x", "..."];
@@ -152,33 +231,6 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
     setActiveGalleryIndex(index);
     setIsGalleryOpen(true);
   };
-
-  const activeGalleryItem = galleryItems[activeGalleryIndex];
-
-  const goPrev = React.useCallback(() => {
-    setActiveGalleryIndex((i) => (i - 1 + galleryItems.length) % galleryItems.length);
-  }, [galleryItems.length]);
-
-  const goNext = React.useCallback(() => {
-    setActiveGalleryIndex((i) => (i + 1) % galleryItems.length);
-  }, [galleryItems.length]);
-
-  React.useEffect(() => {
-    if (!isGalleryOpen) return;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        goPrev();
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        goNext();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isGalleryOpen, goPrev, goNext]);
 
   const visibleItems = visibleGalleryIndices.map((i) => galleryItems[i]).filter(Boolean);
 
@@ -205,10 +257,10 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
               type="button"
               onClick={() => {
                 spawnShuffleParticles();
-                shuffleVisible();
+                shuffleWithRewind();
               }}
               className="relative inline-flex items-center gap-2 rounded-lg border border-border/60 bg-background/40 px-3 py-1.5 shadow-sm hover:bg-background/55 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="Shuffle gallery"
+              aria-label="Zamíchat galerii"
               title="Shuffle"
             >
               <span className="pointer-events-none absolute inset-0 overflow-visible">
@@ -233,15 +285,26 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
             </button>
           </div>
           <div className="px-5 pb-5">
-            <div className="rounded-lg border border-border/50 bg-background/20 overflow-hidden">
+            <div
+              className={[
+                "relative rounded-lg border border-border/50 bg-background/20 overflow-hidden",
+                isRewinding ? "gallery-rewind" : "",
+              ].join(" ")}
+            >
+              {isRewinding && (
+                <div className="tape-overlay" aria-hidden>
+                  <span className="tape-label font-mono">{`◀◀ REW`}</span>
+                  <span className="tape-tracking font-mono">{`TRACKING`}</span>
+                </div>
+              )}
               <div className="grid grid-cols-2 h-[360px] md:h-[440px] min-h-0">
                 {/* Left column: 2 */}
-                <div className="grid grid-rows-2 border-r border-border/50 min-h-0 divide-y divide-border/50">
+                <div className="rewind-col grid grid-rows-2 border-r border-border/50 min-h-0 divide-y divide-border/50">
                   {visibleItems.slice(0, 2).map(renderTile)}
                 </div>
 
                 {/* Right column: 3 */}
-                <div className="grid grid-rows-3 min-h-0 divide-y divide-border/50">
+                <div className="rewind-col grid grid-rows-3 min-h-0 divide-y divide-border/50">
                   {visibleItems.slice(2, 5).map(renderTile)}
                 </div>
               </div>
@@ -250,37 +313,14 @@ export function GallerySection({ revealDelayMs }: GallerySectionProps) {
         </div>
       </div>
 
-      <Dialog open={isGalleryOpen} onOpenChange={setIsGalleryOpen}>
-        <DialogContent className="max-w-4xl p-0 overflow-hidden">
-          <div className="bg-background">
-            <div className="relative">
-              <img
-                src={activeGalleryItem?.src ?? GALLERY_FALLBACK_SRC}
-                alt={activeGalleryItem?.alt ?? "Gallery photo"}
-                onError={handleGalleryImgError}
-                className="w-full max-h-[80vh] object-contain bg-background"
-              />
-
-              <button
-                type="button"
-                onClick={goPrev}
-                aria-label="Previous photo"
-                className="absolute left-3 top-1/2 -translate-y-1/2 rounded-md border border-border/60 bg-background/60 backdrop-blur px-2 py-2 text-foreground hover:bg-background/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <button
-                type="button"
-                onClick={goNext}
-                aria-label="Next photo"
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-border/60 bg-background/60 backdrop-blur px-2 py-2 text-foreground hover:bg-background/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <ChevronRight className="h-5 w-5" />
-              </button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <GalleryViewer
+        items={galleryItems}
+        index={activeGalleryIndex}
+        open={isGalleryOpen}
+        onOpenChange={setIsGalleryOpen}
+        onIndexChange={setActiveGalleryIndex}
+        onImgError={handleGalleryImgError}
+      />
     </section>
   );
 }
